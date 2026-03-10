@@ -1,0 +1,431 @@
+---
+25---
+title: "Proyecto de econometría"
+format: html
+editor: visual
+---
+
+# Proyecto Arima: Predicción de la inflación en México 1969-2026
+
+```{r}
+rm(list = ls())
+set.seed(123)
+
+library(forecast)
+library(tseries)
+
+# Cargar datos
+inflacion <- read.csv("inflacion_mexico_limpia.csv")
+inflacion$Fecha <- as.Date(inflacion$Fecha)
+serie_ts <- ts(inflacion$Valor, frequency = 12, start = c(1969, 1))
+
+# 
+```
+
+## Información general 
+
+```{r}
+cat("\n", strrep("=", 100), "\n", sep="")
+cat("ANÁLISIS COMPLETO Y PRONÓSTICO DE INFLACIÓN EN MÉXICO 2026\n")
+cat(strrep("=", 100), "\n\n", sep="")
+
+cat("INFORMACIÓN DE DATOS\n", strrep("-", 100), "\n", sep="")
+cat("Total de observaciones:", length(inflacion$Valor), "meses\n")
+cat("Período:", format(min(inflacion$Fecha), "%B %Y"), "a", format(max(inflacion$Fecha), "%B %Y"), "\n")
+cat("Años cubiertos:", (end(serie_ts)[1] - start(serie_ts)[1]) + 1, "\n\n")
+
+# 
+```
+
+## Estadísticas y análisis descriptivo
+
+```{r}
+cat( "ESTADÍSTICAS DESCRIPTIVAS DEL INPC\n", strrep("-", 100), "\n", sep="")
+cat("Media histórica (1969-2026):", round(mean(inflacion$Valor), 2), "\n")
+cat("Desv. Estándar:", round(sd(inflacion$Valor), 2), "\n")
+cat("Mínimo (1969):", round(min(inflacion$Valor), 4), "\n")
+cat("Máximo (feb 2026):", round(max(inflacion$Valor), 2), "\n")
+cat("Rango total:", round(max(inflacion$Valor) - min(inflacion$Valor), 2), "\n")
+cat("Coeficiente de Variación:", round((sd(inflacion$Valor)/mean(inflacion$Valor))*100, 2), "%\n\n")
+
+```
+
+## Análisis reciente
+
+```{r}
+cat("ANÁLISIS RECIENTE - ÚLTIMOS 24 MESES (2024-2026)\n", strrep("-", 100), "\n", sep="")
+ultimos_24 <- tail(inflacion$Valor, 24)
+ultimos_12 <- tail(inflacion$Valor, 12)
+
+cat("INPC feb 2026 (último valor):", round(tail(inflacion$Valor, 1), 2), "\n")
+cat("INPC feb 2025:", round(inflacion$Valor[nrow(inflacion)-13], 2), "\n")
+cat("Cambio anual Feb 2025 → Feb 2026:", round(tail(inflacion$Valor, 1) - inflacion$Valor[nrow(inflacion)-13], 2), "\n")
+cambio_anual_pct <- ((tail(inflacion$Valor, 1) - inflacion$Valor[nrow(inflacion)-13]) / inflacion$Valor[nrow(inflacion)-13]) * 100
+cat("Porcentaje de cambio anual:", round(cambio_anual_pct, 2), "%\n\n")
+
+cat("Promedio últimos 12 meses (2025-2026):", round(mean(ultimos_12), 2), "\n")
+cat("Promedio últimos 24 meses (2024-2026):", round(mean(ultimos_24), 2), "\n")
+cat("Promedio histórico:", round(mean(inflacion$Valor), 2), "\n\n")
+
+# 
+```
+
+## Análisis de la tasa de inflación normal 
+
+```{r}
+cat("TASAS DE INFLACIÓN MENSUAL\n", strrep("-", 100), "\n", sep="")
+cambios_mensuales <- diff(inflacion$Valor)
+ultimos_cambios_12 <- tail(cambios_mensuales, 12)
+
+cat("Tasa de inflación promedio mensual (toda la serie):", round(mean(cambios_mensuales), 4), "\n")
+cat("Tasa de inflación promedio últimos 12 meses:", round(mean(ultimos_cambios_12), 4), "\n")
+cat("Desv. Est. de cambios mensuales (volatilidad):", round(sd(cambios_mensuales), 4), "\n")
+cat("Volatilidad reciente (últimos 12 meses):", round(sd(ultimos_cambios_12), 4), "\n\n")
+
+cat("Últimos 12 cambios mensuales (con fechas):\n")
+fechas_ultimas <- tail(inflacion$Fecha, 13)
+for (i in 1:12) {
+  cat(sprintf("  %s → %s: %+.4f\n", 
+              format(fechas_ultimas[i], "%b %Y"), 
+              format(fechas_ultimas[i+1], "%b %Y"), 
+              ultimos_cambios_12[i]))
+}
+cat("\n")
+
+# 
+```
+
+## Descomposición
+
+```{r}
+datos <- readRDS("datos_temporales.rds")
+serie_ts <- datos$serie_ts
+
+cat("Gráfico: Descomposición de la Serie Temporal\n")
+
+# Crear ventana más grande
+dev.new(width=16, height=12)
+
+# Márgenes generosos
+par(mar=c(4, 6, 3, 2), mgp=c(3.5, 1, 0), cex=1.2)
+
+# Crear descomposición
+decomp <- decompose(serie_ts, type="additive")
+
+# Graficar manualmente para mayor control
+layout(matrix(c(1,2,3,4), 4, 1), heights=c(1,1,1,1))
+
+# 1. Serie Original
+par(mar=c(2, 6, 3, 2), mgp=c(3.5, 1, 0))
+plot(time(serie_ts), decomp$x, 
+     type="l", 
+     main="Serie Original: INPC (1969-2026)", 
+     ylab="INPC",
+     col="darkblue", 
+     lwd=2.5,
+     cex.main=1.4,
+     cex.lab=1.2,
+     cex.axis=1)
+grid(nx=NA, ny=NULL, col="gray80", lty="dotted")
+
+# 2. Tendencia
+par(mar=c(2, 6, 2, 2), mgp=c(3.5, 1, 0))
+plot(time(serie_ts), decomp$trend, 
+     type="l", 
+     main="Componente de Tendencia", 
+     ylab="Tendencia",
+     col="darkgreen", 
+     lwd=2.5,
+     cex.main=1.4,
+     cex.lab=1.2,
+     cex.axis=1)
+grid(nx=NA, ny=NULL, col="gray80", lty="dotted")
+
+# 3. Estacionalidad
+par(mar=c(2, 6, 2, 2), mgp=c(3.5, 1, 0))
+plot(time(serie_ts), decomp$seasonal, 
+     type="l", 
+     main="Componente de Estacionalidad", 
+     ylab="Estacionalidad",
+     col="purple", 
+     lwd=2.5,
+     cex.main=1.4,
+     cex.lab=1.2,
+     cex.axis=1)
+grid(nx=NA, ny=NULL, col="gray80", lty="dotted")
+
+# 4. Residuos
+par(mar=c(4, 6, 2, 2), mgp=c(3.5, 1, 0))
+plot(time(serie_ts), decomp$random, 
+     type="l", 
+     main="Componente de Residuos", 
+     ylab="Residuos",
+     xlab="Año",
+     col="red", 
+     lwd=1.5,
+     cex.main=1.4,
+     cex.lab=1.2,
+     cex.axis=1)
+grid(nx=NA, ny=NULL, col="gray80", lty="dotted")
+
+Sys.sleep(2)
+
+# Restaurar layout normal
+par(mfrow=c(1,1), mar=c(5, 4, 4, 2))
+
+# Guardar descomposición
+saveRDS(decomp, "descomposicion_temporal.rds")
+
+cat("✓ Gráfico de descomposición mostrado\n")
+```
+
+## Test ADF y estacionariedad
+
+```{r}
+datos <- readRDS("datos_temporales.rds")
+inflacion <- datos$inflacion
+
+cat("TEST ADF\n", strrep("-", 70), "\n", sep="")
+adf_test <- adf.test(inflacion$Valor)
+cat("p-valor:", round(adf_test$p.value, 4), "\n")
+
+if (adf_test$p.value < 0.05) {
+  d_param <- 0
+  cat("Serie es ESTACIONARIA\n\n")
+} else {
+  adf_diff <- adf.test(diff(inflacion$Valor, differences=1))
+  if (adf_diff$p.value < 0.05) {
+    d_param <- 1
+    cat("Primera diferencia es ESTACIONARIA (d=1)\n\n")
+  } else {
+    d_param <- 2
+    cat("Segunda diferencia es ESTACIONARIA (d=2)\n\n")
+  }
+}
+
+# Guardar parámetro d
+saveRDS(d_param, "d_param.rds")
+```
+
+## ACF/PACF
+
+```{r}
+datos <- readRDS("datos_temporales.rds")
+inflacion <- datos$inflacion
+d_param <- readRDS("d_param.rds")
+
+if (d_param > 0) {
+  serie_trabajo <- diff(inflacion$Valor, differences=d_param)
+} else {
+  serie_trabajo <- inflacion$Valor
+}
+
+cat("Gráfico: Funciones de Autocorrelación\n")
+
+# Crear ventana grande
+dev.new(width=16, height=10)
+
+# Layout para dos gráficos lado a lado
+layout(matrix(c(1, 2), 1, 2), widths=c(1, 1))
+
+# ACF
+par(mar=c(5, 6, 4, 2), mgp=c(3.5, 1, 0), cex=1.2)
+acf(serie_trabajo, 
+    main="Función de Autocorrelación (ACF)", 
+    lag.max=40, 
+    col="darkblue", 
+    lwd=2.5,
+    cex.main=1.5,
+    cex.lab=1.3,
+    cex.axis=1.1,
+    ylab="Autocorrelación",
+    xlab="Rezagos (Lags)")
+grid(nx=NA, ny=NULL, col="gray80", lty="dotted", lwd=1.5)
+
+# PACF
+par(mar=c(5, 6, 4, 2), mgp=c(3.5, 1, 0), cex=1.2)
+pacf(serie_trabajo, 
+     main="Función de Autocorrelación Parcial (PACF)", 
+     lag.max=40, 
+     col="darkred", 
+     lwd=2.5,
+     cex.main=1.5,
+     cex.lab=1.3,
+     cex.axis=1.1,
+     ylab="Autocorrelación Parcial",
+     xlab="Rezagos (Lags)")
+grid(nx=NA, ny=NULL, col="gray80", lty="dotted", lwd=1.5)
+
+# Restaurar layout
+par(mfrow=c(1,1), mar=c(5, 4, 4, 2))
+
+Sys.sleep(2)
+
+saveRDS(serie_trabajo, "serie_trabajo.rds")
+
+cat("✓ Gráficos de autocorrelación mostrados\n")
+```
+
+## Análisis del pronóstico y Modelo ARIMA
+
+```{r}
+cat("⚙️  IDENTIFICACIÓN Y AJUSTE DEL MODELO ARIMA\n", strrep("-", 100), "\n", sep="")
+
+modelo_sugerido <- auto.arima(inflacion$Valor, max.p=5, max.q=5, max.d=2, trace=FALSE)
+cat("Modelo ARIMA sugerido:", as.character(modelo_sugerido), "\n")
+cat("AIC:", round(AIC(modelo_sugerido), 2), "\n")
+cat("BIC:", round(BIC(modelo_sugerido), 2), "\n\n")
+
+# Ajustar modelo
+modelo <- arima(serie_ts, order=arimaorder(modelo_sugerido))
+
+# Hacer pronóstico para 10 meses (Mar-Dic 2026)
+pronostico <- forecast(modelo, h=10)
+
+cat("🔮 PRONÓSTICO PARA 2026 (MARZO A DICIEMBRE)\n", strrep("-", 100), "\n\n", sep="")
+
+meses_2026 <- c("Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", 
+                "Septiembre", "Octubre", "Noviembre", "Diciembre")
+
+cat("PRONÓSTICO MENSUAL DEL INPC:\n\n")
+cat(sprintf("%-15s | %-12s | %-12s | %-12s | %-12s\n", 
+            "Mes", "Pronóstico", "Límite Inf", "Límite Sup", "Cambio"))
+cat(strrep("-", 65), "\n")
+
+cambios_pronosticados <- numeric(10)
+for (i in 1:10) {
+  mes <- meses_2026[i]
+  valor <- pronostico$mean[i]
+  li <- pronostico$lower[i, 2]
+  ls <- pronostico$upper[i, 2]
+  
+  if (i == 1) {
+    cambio <- valor - tail(inflacion$Valor, 1)
+  } else {
+    cambio <- valor - pronostico$mean[i-1]
+  }
+  cambios_pronosticados[i] <- cambio
+  
+  cat(sprintf("%-15s | %12.2f | %12.2f | %12.2f | %+12.4f\n", 
+              mes, valor, li, ls, cambio))
+}
+cat("\n")
+
+# 
+```
+
+## Análisis detallado del pronóstico 
+
+```{r}
+cat("ANÁLISIS DETALLADO DEL PRONÓSTICO 2026\n", strrep("-", 100), "\n\n", sep="")
+
+valor_feb_2026 <- tail(inflacion$Valor, 1)
+promedio_pronostico <- mean(pronostico$mean)
+valor_final_pronosticado <- pronostico$mean[10]
+
+cat("RESUMEN DEL PRONÓSTICO:\n")
+cat("  INPC actual (Febrero 2026):", round(valor_feb_2026, 2), "\n")
+cat("  INPC promedio proyectado (Mar-Dic 2026):", round(promedio_pronostico, 2), "\n")
+cat("  INPC proyectado Diciembre 2026:", round(valor_final_pronosticado, 2), "\n")
+
+cambio_feb_dic <- valor_final_pronosticado - valor_feb_2026
+cambio_feb_dic_pct <- (cambio_feb_dic / valor_feb_2026) * 100
+
+cat("  Cambio Febrero → Diciembre 2026:", round(cambio_feb_dic, 2), "\n")
+cat("  Porcentaje:", round(cambio_feb_dic_pct, 2), "%\n\n")
+
+cat("EVOLUCION MENSUAL ESPERADA:\n")
+for (i in 1:10) {
+  tendencia_mes <- ifelse(cambios_pronosticados[i] > 0.5, "AUMENTA", 
+                          ifelse(cambios_pronosticados[i] < -0.5, "DISMINUYE", "➡  STABLE"))
+  cat(sprintf("  %s: %s (cambio: %+.4f)\n", meses_2026[i], tendencia_mes, cambios_pronosticados[i]))
+}
+cat("\n")
+
+# 
+```
+
+## Interpretación económica 
+
+```{r}
+cat(" INTERPRETACIÓN ECONÓMICA DEL PRONÓSTICO\n", strrep("-", 100), "\n\n", sep="")
+
+cat("1. SITUACIÓN ACTUAL (Febrero 2026):\n")
+cat("   • INPC:", round(valor_feb_2026, 2), "\n")
+cat("   • La inflación se encuentra en un nivel", 
+    ifelse(valor_feb_2026 > 140, "ELEVADO", "MODERADO"), "\n")
+cat("   • Comparado con meta de Banxico (3% ± 1%):\n")
+
+# Aproximar tasa de inflación anual
+tasa_infl_anual <- ((valor_feb_2026 - inflacion$Valor[nrow(inflacion)-13]) / 
+                      inflacion$Valor[nrow(inflacion)-13]) * 100
+cat("     Inflación anual (Feb 2025 → Feb 2026):", round(tasa_infl_anual, 2), "%\n")
+
+if (tasa_infl_anual > 4) {
+  cat("      INFLACIÓN FUERA DE META (por encima)\n")
+} else if (tasa_infl_anual < 2) {
+  cat("      INFLACIÓN FUERA DE META (por debajo)\n")
+} else {
+  cat("     INFLACIÓN DENTRO DE RANGO META\n")
+}
+
+cat("\n2. PRONÓSTICO PARA 2026:\n")
+cat("   • Cambio esperado Febrero-Diciembre:", round(cambio_feb_dic_pct, 2), "%\n")
+
+if (cambio_feb_dic_pct > 5) {
+  cat("   • ALERTA: Se espera AUMENTO SIGNIFICATIVO de inflación\n")
+  cat("     Implicaciones:\n")
+  cat("     - Pérdida de poder adquisitivo de ~", round(cambio_feb_dic_pct, 1), "%\n")
+  cat("     - Posible aumento de tasas de interés de Banxico\n")
+  cat("     - Mayor presión en precios de bienes y servicios\n")
+} else if (cambio_feb_dic_pct > 1) {
+  cat("   • MODERADO: Se espera aumento leve de inflación\n")
+  cat("     Implicaciones:\n")
+  cat("     - Inflación ligeramente por encima de la tendencia\n")
+  cat("     - Banxico podría mantener o subir tasas\n")
+  cat("     - Impacto moderado en poder adquisitivo\n")
+} else if (cambio_feb_dic_pct < -5) {
+  cat("   • POSITIVO: Se espera DISMINUCIÓN SIGNIFICATIVA de inflación\n")
+  cat("     Implicaciones:\n")
+  cat("     - Ganancia de poder adquisitivo\n")
+  cat("     - Posible reducción de tasas de interés\n")
+} else if (cambio_feb_dic_pct < -1) {
+  cat("   • POSITIVO: Se espera disminución leve de inflación\n")
+} else {
+  cat("   • NEUTRO: Se espera estabilidad de inflación\n")
+}
+
+cat("\n3. PATRÓN ESTACIONAL EN 2026:\n")
+cat("   • Mes de mayor inflación esperada:", meses_2026[which.max(cambios_pronosticados)], "\n")
+cat("   • Mes de menor inflación esperada:", meses_2026[which.min(cambios_pronosticados)], "\n")
+cat("   • Recomendación: Anticipar compras en meses de menor inflación\n")
+
+cat("\n4. VOLATILIDAD DEL PRONÓSTICO:\n")
+intervalo_promedio <- mean(pronostico$upper[, 2] - pronostico$lower[, 2])
+cat("   • Amplitud promedio intervalo confianza:", round(intervalo_promedio, 2), "\n")
+if (intervalo_promedio > 10) {
+  cat("   • Alta incertidumbre en pronóstico\n")
+} else if (intervalo_promedio > 5) {
+  cat("   • Incertidumbre moderada\n")
+} else {
+  cat("   • Incertidumbre baja\n")
+}
+
+cat("\n5. FACTORES CLAVE QUE AFECTARÁN 2026:\n")
+cat("   A. POLÍTICA MONETARIA:\n")
+cat("      • Decisiones del Banco de México sobre tasas\n")
+cat("      • Objetivo: mantener inflación en rango 2-4%\n")
+cat("      • Impacto en: créditos, inversión, consumo\n")
+cat("   B. FACTORES EXTERNOS:\n")
+cat("      • Precio internacional del petróleo\n")
+cat("      • Tipo de cambio peso-dólar\n")
+cat("      • Condiciones económicas globales\n")
+cat("   C. FACTORES INTERNOS:\n")
+cat("      • Ciclos agrícolas (oferta de alimentos)\n")
+cat("      • Tarifas de servicios (agua, electricidad, gas)\n")
+cat("      • Demanda interna\n")
+
+cat("\n")
+
+# 
+```
